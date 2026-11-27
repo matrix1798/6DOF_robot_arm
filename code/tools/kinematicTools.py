@@ -272,7 +272,7 @@ class robot6DOF:
                         direction = self.limits_map['direction'][i]
 
                         delta_phi = ((angle_IK - dh_offset + 180.0) % 360.0) - 180.0
-                        angle_convert = 180.8 + direction*delta_phi + mech_offset
+                        angle_convert = 180.0 + direction*delta_phi + mech_offset
 
                         if angle_convert > max_angle:
                                 angle_convert = max_angle
@@ -297,7 +297,7 @@ class robot6DOF:
                         dh_offset = self.limits_map['dh_zero'][i]
                         direction = self.limits_map['direction'][i]
 
-                        delta_phi = (servo_angle - 180.8 - mech_offset) / direction
+                        delta_phi = (servo_angle - 180.0 - mech_offset) / direction
                         angle_math_deg = ((delta_phi + dh_offset + 180.0) % 360.0) - 180.0
                         angle_math_rad = np.radians(angle_math_deg)
 

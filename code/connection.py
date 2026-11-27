@@ -77,8 +77,10 @@ class servoConect:
                 print(f"Serial port read error: {e}")
                 time.sleep(1)
                 
-    def sendMessage(self, positions, speed):
-        msg = f"<{speed}|{','.join(map(str, positions))}>"
+    def sendMessage(self, positions, speeds):
+        if not hasattr(speeds, '__iter__') or isinstance(speeds, (str, bytes)):
+            speeds = [speeds] * len(positions)
+        msg = f"<{','.join(map(str, speeds))}|{','.join(map(str, positions))}>"
         self.servo_driver.write(msg.encode("utf-8"))   
 
 

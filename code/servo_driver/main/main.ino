@@ -36,7 +36,7 @@ int16_t load_feed_array[NUM_SERVOS];
 int16_t speed_feed_array[NUM_SERVOS];
 
 // variable to recv data
-const byte num_chars = 64;
+const byte num_chars = 128;
 char received_chars[num_chars];
 boolean new_data = false;
 
@@ -156,23 +156,30 @@ void sendMessage() {
 
 // Split received_chars
 void convertData() {
-  char * strtok_indx;
+  char * speeds_part = strtok(received_chars, "|");
+  char * positions_part = strtok(NULL, "|");
 
-  strtok_indx = strtok(received_chars, "|");
-  if (strtok_indx != NULL){ 
-    speed_servo = atoi(strtok_indx);
+  if (speeds_part != NULL) {
+    char * s_token = strtok(speeds_part, ",");
+    int last_speed = 0;
+    for (int i = 0; i < NUM_SERVOS; i++) {
+      if (s_token != NULL) {
+        last_speed = atoi(s_token);
+        spd_array[i] = last_speed;
+        s_token = strtok(NULL, ",");
+      } else {
+        spd_array[i] = last_speed;
+      }
+    }
   }
 
-  for(int i = 0; i < NUM_SERVOS; i++){
-    spd_array[i] = speed_servo;
-  }
-
-  strtok_indx = strtok(NULL, ",");
-
-  for(int i = 0; i < NUM_SERVOS; i++){
-    if(strtok_indx != NULL) {
-      pos_array[i] = atoi(strtok_indx);
-      strtok_indx = strtok(NULL, ",");
+  if (positions_part != NULL) {
+    char * p_token = strtok(positions_part, ",");
+    for (int i = 0; i < NUM_SERVOS; i++) {
+      if (p_token != NULL) {
+        pos_array[i] = atoi(p_token);
+        p_token = strtok(NULL, ",");
+      }
     }
   }
 
