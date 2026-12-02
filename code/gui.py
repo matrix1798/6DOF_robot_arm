@@ -144,17 +144,16 @@ async def main(page: ft.Page):
     load_text = []
     speed_text = []
 
-    servo_feadback_value_lines = []
+    servo_feadback_rows = []
     for idx in range(6):
-        name = ft.Text(value=f"Servo {idx+1}:", color = ft.Colors.BLACK)
-        temp = ft.Text(value=f"Temeperatura serva {idx+1}", color = ft.Colors.BLACK)
-        pos = ft.Text(value=f"Pozycja serva {conn.pos_array[idx]}", color = ft.Colors.BLACK)
-        voltage = ft.Text(value=f"", color = ft.Colors.BLACK)
-        current = ft.Text(value=f"", color = ft.Colors.BLACK)
-        move = ft.Text(value=f"", color = ft.Colors.BLACK)
-        load = ft.Text(value=f"", color = ft.Colors.BLACK)
-        speed = ft.Text(value=f"", color = ft.Colors.BLACK)
-        
+        name = ft.Text(value=f"Servo {idx+1}", color = ft.Colors.BLACK)
+        temp = ft.Text(value="", color = ft.Colors.BLACK)
+        pos = ft.Text(value=f"{conn.pos_array[idx]}", color = ft.Colors.BLACK)
+        voltage = ft.Text(value="", color = ft.Colors.BLACK)
+        current = ft.Text(value="", color = ft.Colors.BLACK)
+        move = ft.Text(value="", color = ft.Colors.BLACK)
+        load = ft.Text(value="", color = ft.Colors.BLACK)
+        speed = ft.Text(value="", color = ft.Colors.BLACK)
 
         pos_text.append(pos)
         temp_text.append(temp)
@@ -164,18 +163,40 @@ async def main(page: ft.Page):
         load_text.append(load)
         speed_text.append(speed)
 
-        servo_feadback = ft.Row(
-            controls=[name,temp,pos,voltage,current,move,load,speed],
-            spacing= 20,
-            alignment=ft.MainAxisAlignment.CENTER
+        servo_feadback_rows.append(
+            ft.DataRow(
+                cells=[
+                    ft.DataCell(name),
+                    ft.DataCell(temp),
+                    ft.DataCell(pos),
+                    ft.DataCell(voltage),
+                    ft.DataCell(current),
+                    ft.DataCell(move),
+                    ft.DataCell(load),
+                    ft.DataCell(speed),
+                ]
             )
-        servo_feadback_value_lines.append(servo_feadback)
+        )
 
-    servo_feadback_baner = ft.Column(
-        controls=servo_feadback_value_lines,
-        spacing=12,
-        alignment=ft.MainAxisAlignment.CENTER,
-        horizontal_alignment=ft.CrossAxisAlignment.CENTER
+    servo_feadback_baner = ft.DataTable(
+        columns=[
+            ft.DataColumn(label=ft.Text("ID", color=ft.Colors.BLACK)),
+            ft.DataColumn(label=ft.Text("Temp", color=ft.Colors.BLACK)),
+            ft.DataColumn(label=ft.Text("Pos", color=ft.Colors.BLACK)),
+            ft.DataColumn(label=ft.Text("Volt", color=ft.Colors.BLACK)),
+            ft.DataColumn(label=ft.Text("Current", color=ft.Colors.BLACK)),
+            ft.DataColumn(label=ft.Text("Move", color=ft.Colors.BLACK)),
+            ft.DataColumn(label=ft.Text("Load", color=ft.Colors.BLACK)),
+            ft.DataColumn(label=ft.Text("Speed", color=ft.Colors.BLACK)),
+        ],
+        rows=servo_feadback_rows,
+        heading_row_height=30,
+        data_row_min_height=30,
+        data_row_max_height=30,
+        column_spacing=24,
+        horizontal_margin=12,
+        vertical_lines=ft.BorderSide(1, "#172033"),
+        horizontal_lines=ft.BorderSide(1, "#172033"),
     )
 
     cont_feedback_baner = ft.Container(
@@ -194,7 +215,7 @@ async def main(page: ft.Page):
     speed_change_text = ft.TextField(
         label = 'Predkosc:',
         value = '200',
-        width = 200
+        width = 160
     )
 
     #-----------------------
@@ -226,7 +247,7 @@ async def main(page: ft.Page):
             except(ValueError,TypeError):
                 print('Nie poprawny format danych w IK')
 
-            angles = robot.inverseKinematic(X, Y, Z, roll, pitch, yaw, elbow_pos='up')
+            angles = robot.inverseKinematic(X, Y, Z, roll, pitch, yaw, elbow_pos='up',show_angles=False)
             angles_conv = robot.angleConvertToRealModel(angles)
             
             for idx in range(6):
@@ -247,7 +268,7 @@ async def main(page: ft.Page):
             pitch = float(text_pitch_pos.value)
             yaw = float(text_yaw_pos.value)
 
-            angles = robot.inverseKinematic(X, Y, Z, roll, pitch, yaw, elbow_pos='up')
+            angles = robot.inverseKinematic(X, Y, Z, roll, pitch, yaw, elbow_pos='up', show_angles=False)
             angles_conv = robot.angleConvertToRealModel(angles)
 
             for i , angle in enumerate(angles_conv):
@@ -306,13 +327,55 @@ async def main(page: ft.Page):
     # Linear intepolation cotrol panel
     #---------------------------------
 
-    def double_button(axis):
+    def double_button(axis, on_plus=None, on_minus=None, on_release=None):
 
         def plus_click(e):
-            print(f"{axis}: +")
+            if on_plus:
+                on_plus(e)
+            else:
+                print(f"{axis}: +")
 
         def minus_click(e):
-            print(f"{axis}: -")
+            if on_minus:
+                on_minus(e)
+            else:
+                print(f"{axis}: -")
+
+        def make_hold_button(symbol, action):
+            state = {"holding": False, "task_id": 0}
+
+            async def hold_loop(task_id, e):
+                while state["holding"] and state["task_id"] == task_id:
+                    action(e)
+                    await asyncio.sleep(0.05)
+
+            def on_down(e):
+                state["holding"] = True
+                state["task_id"] += 1
+                page.run_task(hold_loop, state["task_id"], e)
+
+            def on_stop(e):
+                if state["holding"]:
+                    state["holding"] = False
+                    if on_release:
+                        on_release(e)
+
+            return ft.GestureDetector(
+                mouse_cursor=ft.MouseCursor.CLICK,
+                on_tap_down=on_down,
+                on_tap_up=on_stop,
+                on_tap_cancel=on_stop,
+                on_exit=on_stop,
+                content=ft.Container(
+                    content=ft.Text(symbol, color="#172033", size=16),
+                    width=63,
+                    height=42,
+                    bgcolor="#E8EDF5",
+                    border=ft.Border.all(1, "#172033"),
+                    border_radius=8,
+                    alignment=ft.Alignment.CENTER,
+                ),
+            )
 
         return ft.Column(
             controls=[
@@ -322,20 +385,10 @@ async def main(page: ft.Page):
                     width=65,
                     content=ft.Column(
                         controls=[
-                            ft.Button(
-                                content="+",
-                                width=63,
-                                height=42,
-                                on_click=plus_click,
-                            ),
-                            ft.Button(
-                                content="−",
-                                width=63,
-                                height=42,
-                                on_click=minus_click,
-                            ),
+                            make_hold_button("+", plus_click),
+                            make_hold_button("−", minus_click),
                         ],
-                        spacing=0,
+                        spacing=2,
                         tight=True,
                     ),
                 ),
@@ -373,29 +426,120 @@ async def main(page: ft.Page):
         alignment= ft.Alignment.CENTER
     )
 
+    #---------------------------------
+    # Each joint cotrol panel
+    #---------------------------------
+    
+    step_servo_text = ft.TextField(
+        label = 'Krok:',
+        value = '0.1',
+        width = 70
+    )
+
+    servo_target_angles = [None] * 6
+
+    def reset_servo_target(idx):
+        servo_target_angles[idx] = None
+
+    def move_servo(idx, direction):
+        try:
+            step = float(step_servo_text.value)
+        except (ValueError, TypeError):
+            step = 0.1
+
+        positions = []
+        for j in range(6):
+            pos = conn.pos_array[j]
+            if pos == 0 or pos == '0':
+                positions.append(2048)
+            else:
+                positions.append(int(pos))
+
+        if servo_target_angles[idx] is None:
+            curr_angle = (positions[idx] / 4095.0) * 360.0
+        else:
+            curr_angle = servo_target_angles[idx]
+
+        new_angle = curr_angle + direction * step
+
+        min_ang = robot.limits_map['min_angle'][idx]
+        max_ang = robot.limits_map['max_angle'][idx]
+        new_angle = max(min_ang, min(max_ang, new_angle))
+        servo_target_angles[idx] = new_angle
+
+        new_pos = int(round((new_angle * 4095.0) / 360.0))
+        positions[idx] = max(0, min(4095, new_pos))
+
+        try:
+            speed = int(speed_change_text.value)
+            if speed < 0: speed = 0
+            if speed > 4095: speed = 4095
+        except (ValueError, TypeError):
+            speed = 200
+
+        conn.sendMessage(positions, speed)
+
+    servo_axis = [f"Joint {i+1}" for i in range(6)]
+
+    global_servo_baner = [
+        ft.Text(value=f"{conn.pos_array[i]}", color = ft.Colors.BLACK, width=65, text_align=ft.TextAlign.CENTER) for i in range(6)
+    ]
+
+    cont_servo_control_panel = ft.Container(
+        content=ft.Row(
+            controls=[
+                ft.Column(
+                    controls=[
+                        ft.Row(controls= [double_button(axi, on_plus=lambda e, i=idx: move_servo(i, 1), on_minus=lambda e, i=idx: move_servo(i, -1), on_release=lambda e, i=idx: reset_servo_target(i)) for idx, axi in enumerate(servo_axis)], spacing=10, alignment=ft.MainAxisAlignment.CENTER),
+                        ft.Row(controls= global_servo_baner, spacing=10, alignment=ft.MainAxisAlignment.CENTER)
+                    ],
+                    alignment=ft.MainAxisAlignment.CENTER,
+                    horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+                    spacing=10
+                ),
+                step_servo_text
+            ],
+            alignment=ft.MainAxisAlignment.CENTER,
+            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            spacing=10
+        ),
+        width = 540,
+        height = 200,
+        border = ft.Border.all(1,"#172033"),
+        alignment= ft.Alignment.CENTER
+    )
+
     #--------------------
     # turn off app button
     #--------------------
 
     async def closeApp(e):
-       await page.window.destroy()
+        await page.window.destroy()
 
     close_app_btn = ft.Button(
         content = "Zamknij program.",
         icon = ft.Icons.CLOSE,
         icon_color = ft.Colors.RED,
         on_click = closeApp,
-        width = 200
+        width = 160
     )
 
     bottom_left_panel = ft.Container(
-        content=ft.Column(
+        content=ft.Row(
             controls=[
-                speed_change_text,
-                close_app_btn
+                ft.Column(
+                    controls=[
+                        speed_change_text,
+                        close_app_btn
+                    ],
+                    alignment=ft.MainAxisAlignment.CENTER,
+                    horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+                    spacing=20
+                ),
+                cont_servo_control_panel
             ],
             alignment=ft.MainAxisAlignment.CENTER,
-            horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+            vertical_alignment=ft.CrossAxisAlignment.CENTER,
             spacing=20
         ),
         width=720,
@@ -450,13 +594,21 @@ async def main(page: ft.Page):
 
                 angles[idx] = pos_in_angle
 
-                temp_text[idx].value = f"Temp: {conn.temp_array[idx]}"
-                pos_text[idx].value = f"Pos: {pos_in_angle:.2f} ({conn.pos_array[idx]})"
-                voltage_text[idx].value = f"Volt: {conn.voltage_array[idx]}"
-                current_text[idx].value = f"Current: {conn.current_array[idx]}"
-                move_text[idx].value = f"Move: {conn.move_array[idx]}"
-                load_text[idx].value = f"Load: {conn.load_array[idx]}"
-                speed_text[idx].value = f"Speed: {conn.speed_array[idx]}"
+                temp_val = int(conn.temp_array[idx])
+                voltage_val = int(conn.voltage_array[idx]) * 0.1
+                current_val = int(conn.current_array[idx]) * 0.0065
+                move_val = int(conn.move_array[idx])
+                load_val = int(conn.load_array[idx]) * 0.1
+                speed_val = int(conn.speed_array[idx])
+
+                temp_text[idx].value = f"{temp_val} °C"
+                pos_text[idx].value = f"{pos_in_angle:.2f}° ({int(conn.pos_array[idx])})"
+                voltage_text[idx].value = f"{voltage_val:.1f} V"
+                current_text[idx].value = f"{current_val:.3f} A"
+                move_text[idx].value = f"{move_val}"
+                load_text[idx].value = f"{load_val:.1f} %"
+                speed_text[idx].value = f"{speed_val} st/s"
+                global_servo_baner[idx].value = f"{pos_in_angle:.1f}"
 
             # update position of efektor based on FK algorithm
 
