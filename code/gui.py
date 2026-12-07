@@ -1,4 +1,8 @@
 import flet as ft
+import flet.canvas as cv
+import csv
+import os
+from collections import deque
 import time
 import threading
 import asyncio
@@ -15,7 +19,7 @@ async def main(page: ft.Page):
     
     page.title = "6DOF robot menager"
     page.window.width = 1400
-    page.window.height = 700
+    page.window.height = 750
     # in new Flet a method window.center() is in asynchronus loop
     await page.window.center()
     page.bgcolor = ft.Colors.WHITE
@@ -674,7 +678,314 @@ async def main(page: ft.Page):
         spacing=20
     )
 
-    page.add(main_widget)
+    metrics_config = {
+        "pos": ("Pozycja [°]", "°", ".2f"),
+        "temp": ("Temperatura [°C]", "°C", ".0f"),
+        "volt": ("Napiecie [V]", "V", ".1f"),
+        "current": ("Prad [A]", "A", ".3f"),
+        "move": ("Ruch", "", ".0f"),
+        "load": ("Obciazenie [%]", "%", ".1f"),
+        "speed": ("Predkosc [st/s]", "st/s", ".0f"),
+    }
+
+    chart_lock = threading.Lock()
+    chart_history = {key: [deque(maxlen=100) for _ in range(6)] for key in metrics_config}
+    is_recording = False
+    record_start_time = 0.0
+    recorded_rows = []
+    measure_index = 1
+
+    def on_feedback_received():
+        nonlocal is_recording, record_start_time
+
+        try:
+            row_values = []
+            per_metric = {k: [] for k in metrics_config}
+
+            for i in range(6):
+                pos_val = (int(conn.pos_array[i]) / 4095.0) * 360.0
+                temp_val = float(int(conn.temp_array[i]))
+                volt_val = int(conn.voltage_array[i]) * 0.1
+                curr_val = int(conn.current_array[i]) * 0.0065
+                move_val = float(int(conn.move_array[i]))
+                load_val = int(conn.load_array[i]) * 0.1
+                speed_val = float(int(conn.speed_array[i]))
+
+                per_metric["pos"].append(pos_val)
+                per_metric["temp"].append(temp_val)
+                per_metric["volt"].append(volt_val)
+                per_metric["current"].append(curr_val)
+                per_metric["move"].append(move_val)
+                per_metric["load"].append(load_val)
+                per_metric["speed"].append(speed_val)
+
+                row_values.extend([
+                    round(pos_val, 3),
+                    int(temp_val),
+                    round(volt_val, 2),
+                    round(curr_val, 4),
+                    int(move_val),
+                    round(load_val, 2),
+                    int(speed_val),
+                ])
+
+            with chart_lock:
+                for key, vals in per_metric.items():
+                    for i in range(6):
+                        chart_history[key][i].append(vals[i])
+
+                if is_recording:
+                    elapsed = round(time.perf_counter() - record_start_time, 4)
+                    recorded_rows.append([elapsed] + row_values)
+        except Exception as e:
+            print(f"Feedback processing error: {e}")
+
+    chart_w = 630
+    chart_h = 165
+
+    def build_chart_shapes(values, title, unit, fmt):
+        pad_left = 55
+        pad_right = 15
+        pad_top = 24
+        pad_bottom = 14
+        plot_w = chart_w - pad_left - pad_right
+        plot_h = chart_h - pad_top - pad_bottom
+
+        shapes = [
+            cv.Rect(0, 0, chart_w, chart_h, paint=ft.Paint(color=ft.Colors.WHITE, style=ft.PaintingStyle.FILL)),
+        ]
+
+        if values:
+            y_min = min(values)
+            y_max = max(values)
+            if y_max - y_min < 1e-6:
+                y_min -= 1.0
+                y_max += 1.0
+            else:
+                margin = (y_max - y_min) * 0.1
+                y_min -= margin
+                y_max += margin
+            latest_val = f"{values[-1]:{fmt}} {unit}".strip()
+        else:
+            y_min = 0.0
+            y_max = 1.0
+            latest_val = "-"
+
+        y_mid = (y_min + y_max) / 2.0
+
+        shapes.append(
+            cv.Text(
+                pad_left,
+                4,
+                f"{title}: {latest_val}",
+                style=ft.TextStyle(color="#172033", size=12, weight=ft.FontWeight.BOLD),
+            )
+        )
+
+        grid_paint = ft.Paint(color="#DCE3EE", stroke_width=1)
+        for frac, label_val in ((0.0, y_max), (0.5, y_mid), (1.0, y_min)):
+            y_px = pad_top + frac * plot_h
+            shapes.append(cv.Line(pad_left, y_px, pad_left + plot_w, y_px, paint=grid_paint))
+            shapes.append(
+                cv.Text(
+                    4,
+                    y_px - 6,
+                    f"{label_val:{fmt}}",
+                    style=ft.TextStyle(color="#172033", size=10),
+                )
+            )
+
+        shapes.append(
+            cv.Rect(
+                pad_left,
+                pad_top,
+                plot_w,
+                plot_h,
+                paint=ft.Paint(color="#172033", stroke_width=1, style=ft.PaintingStyle.STROKE),
+            )
+        )
+
+        n = len(values)
+        if n >= 2:
+            path_elements = []
+            for idx_pt, val in enumerate(values):
+                x_px = pad_left + (idx_pt / (n - 1)) * plot_w
+                y_px = pad_top + (1.0 - (val - y_min) / (y_max - y_min)) * plot_h
+                if idx_pt == 0:
+                    path_elements.append(cv.Path.MoveTo(x_px, y_px))
+                else:
+                    path_elements.append(cv.Path.LineTo(x_px, y_px))
+            shapes.append(
+                cv.Path(
+                    path_elements,
+                    paint=ft.Paint(color="#1E64C8", stroke_width=2, style=ft.PaintingStyle.STROKE),
+                )
+            )
+        elif n == 1:
+            x_px = pad_left + plot_w
+            y_px = pad_top + (1.0 - (values[0] - y_min) / (y_max - y_min)) * plot_h
+            shapes.append(
+                cv.Circle(x_px, y_px, 3, paint=ft.Paint(color="#1E64C8", style=ft.PaintingStyle.FILL))
+            )
+
+        return shapes
+
+    chart_canvases = [cv.Canvas(width=chart_w, height=chart_h) for _ in range(6)]
+
+    def refresh_charts():
+        metric_key = metric_dropdown.value
+        _, unit, fmt = metrics_config[metric_key]
+        with chart_lock:
+            snapshots = [list(chart_history[metric_key][i]) for i in range(6)]
+        for i in range(6):
+            chart_canvases[i].shapes = build_chart_shapes(snapshots[i], f"Servo {i+1}", unit, fmt)
+
+    def on_metric_select(e):
+        refresh_charts()
+        page.update()
+
+    metric_dropdown = ft.Dropdown(
+        label="Wielkosc",
+        value="pos",
+        width=220,
+        color=ft.Colors.BLACK,
+        options=[ft.dropdown.Option(k, v[0]) for k, v in metrics_config.items()],
+        on_select=on_metric_select,
+    )
+
+    record_status_text = ft.Text(value="", color=ft.Colors.BLACK, size=14)
+
+    def start_recording(e):
+        nonlocal is_recording, record_start_time
+        with chart_lock:
+            recorded_rows.clear()
+            record_start_time = time.perf_counter()
+            is_recording = True
+        btn_start_record.disabled = True
+        btn_stop_record.disabled = False
+        record_status_text.value = "Nagrywanie..."
+        record_status_text.color = ft.Colors.RED
+        page.update()
+
+    def stop_recording(e):
+        nonlocal is_recording, measure_index
+        with chart_lock:
+            is_recording = False
+            rows_to_save = list(recorded_rows)
+
+        charts_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "feedback_charts")
+        os.makedirs(charts_dir, exist_ok=True)
+
+        while os.path.exists(os.path.join(charts_dir, f"servos_charts_{measure_index}.csv")):
+            measure_index += 1
+
+        filename = f"servos_charts_{measure_index}.csv"
+        filepath = os.path.join(charts_dir, filename)
+        header = ["time_s"]
+        for i in range(6):
+            for key in ("pos", "temp", "volt", "current", "move", "load", "speed"):
+                header.append(f"s{i+1}_{key}")
+
+        with open(filepath, mode="w", newline="", encoding="utf-8") as f:
+            writer = csv.writer(f)
+            writer.writerow(header)
+            writer.writerows(rows_to_save)
+
+        measure_index += 1
+        btn_start_record.disabled = False
+        btn_stop_record.disabled = True
+        record_status_text.value = f"Zapisano: feedback_charts/{filename} ({len(rows_to_save)} probek)"
+        record_status_text.color = ft.Colors.GREEN
+        page.update()
+
+    btn_start_record = ft.Button(
+        content="Zacznij nagrywanie",
+        on_click=start_recording,
+    )
+
+    btn_stop_record = ft.Button(
+        content="Zakoncz nagrywanie",
+        on_click=stop_recording,
+        disabled=True,
+    )
+
+    charts_grid = ft.Column(
+        controls=[
+            ft.Row(
+                controls=[
+                    ft.Container(
+                        content=chart_canvases[row_idx * 2 + col_idx],
+                        border=ft.Border.all(1, "#172033"),
+                        alignment=ft.Alignment.CENTER,
+                    )
+                    for col_idx in range(2)
+                ],
+                spacing=20,
+                alignment=ft.MainAxisAlignment.CENTER,
+            )
+            for row_idx in range(3)
+        ],
+        spacing=12,
+        alignment=ft.MainAxisAlignment.CENTER,
+        horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+    )
+
+    charts_widget = ft.Column(
+        controls=[
+            ft.Row(
+                controls=[
+                    metric_dropdown,
+                    btn_start_record,
+                    btn_stop_record,
+                    record_status_text,
+                ],
+                spacing=20,
+                alignment=ft.MainAxisAlignment.CENTER,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            ),
+            charts_grid,
+        ],
+        alignment=ft.MainAxisAlignment.CENTER,
+        horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+        spacing=12,
+    )
+
+    def on_tab_change(e):
+        if tabs.selected_index == 1:
+            refresh_charts()
+            page.update()
+
+    tabs = ft.Tabs(
+        selected_index=0,
+        length=2,
+        expand=True,
+        on_change=on_tab_change,
+        content=ft.Column(
+            expand=True,
+            controls=[
+                ft.TabBar(
+                    tab_alignment=ft.TabAlignment.START,
+                    label_color="#172033",
+                    unselected_label_color=ft.Colors.GREY_600,
+                    indicator_color="#172033",
+                    tabs=[
+                        ft.Tab(label="Panel sterowania"),
+                        ft.Tab(label="Wykresy"),
+                    ],
+                ),
+                ft.TabBarView(
+                    expand=True,
+                    controls=[
+                        ft.Container(content=main_widget, alignment=ft.Alignment.CENTER),
+                        ft.Container(content=charts_widget, alignment=ft.Alignment.CENTER),
+                    ],
+                ),
+            ],
+        ),
+    )
+
+    refresh_charts()
+    page.add(tabs)
 
 
     #-----------------
@@ -682,6 +993,7 @@ async def main(page: ft.Page):
     # from servo controler and print in gui
     #-----------------
 
+    conn.on_feedback = on_feedback_received
     threading.Thread(target=conn.recvFeedback, daemon=True).start()
 
     async def update_gui():
@@ -726,6 +1038,9 @@ async def main(page: ft.Page):
             effector_pos_r.value = f"roll: {roll:.2f}"
             effector_pos_p.value = f"pitch: {pitch:.2f}"
             effector_pos_y.value = f"yaw: {yaw:.2f}"
+
+            if tabs.selected_index == 1:
+                refresh_charts()
 
             page.update()
             await asyncio.sleep(0.1)

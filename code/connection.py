@@ -37,6 +37,7 @@ class servoConect:
         self.move_array = [0,0,0,0,0,0]
         self.load_array = [0,0,0,0,0,0]
         self.speed_array = [0,0,0,0,0,0]
+        self.on_feedback = None
         
     def recvFeedback(self):
         if self.servo_driver is None:
@@ -69,6 +70,9 @@ class servoConect:
                             self.move_array[id] = feedback[5]
                             self.load_array[id] = feedback[6]
                             self.speed_array[id] = feedback[7]
+
+                        if self.on_feedback is not None:
+                            self.on_feedback()
 
                 else:
                     time.sleep(0.05)
