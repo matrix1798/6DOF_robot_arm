@@ -331,13 +331,13 @@ async def main(page: ft.Page):
 
         def plus_click(e):
             if on_plus:
-                on_plus(e)
+                return on_plus(e)
             else:
                 print(f"{axis}: +")
 
         def minus_click(e):
             if on_minus:
-                on_minus(e)
+                return on_minus(e)
             else:
                 print(f"{axis}: -")
 
@@ -346,7 +346,9 @@ async def main(page: ft.Page):
 
             async def hold_loop(task_id, e):
                 while state["holding"] and state["task_id"] == task_id:
-                    action(e)
+                    res = action(e)
+                    if asyncio.iscoroutine(res):
+                        await res
                     await asyncio.sleep(0.05)
 
             def on_down(e):
@@ -408,17 +410,119 @@ async def main(page: ft.Page):
     ]
 
 
+    step_pos_text = ft.TextField(
+        label = 'Krok [mm]:',
+        value = '5.0',
+        width = 95
+    )
+
+    step_ang_text = ft.TextField(
+        label = 'Krok [°]:',
+        value = '5.0',
+        width = 95
+    )
+
+    linear_error_text = ft.Text(
+        value = "",
+        color = ft.Colors.RED,
+        size = 12
+    )
+
+    linear_target_pos = None
+    linear_lock = asyncio.Lock()
+
+    def reset_linear_target():
+        nonlocal linear_target_pos
+        linear_target_pos = None
+
+    async def move_linear(idx, direction):
+        nonlocal linear_target_pos
+
+        async with linear_lock:
+            if idx < 3:
+                try:
+                    step = float(step_pos_text.value)
+                except (ValueError, TypeError):
+                    step = 5.0
+            else:
+                try:
+                    step = float(step_ang_text.value)
+                except (ValueError, TypeError):
+                    step = 5.0
+
+            if linear_target_pos is None:
+                angles = np.zeros(6)
+                for j in range(6):
+                    angles[j] = (int(conn.pos_array[j]) / 4095.0) * 360.0
+                angles_converted = robot.angleConvertToMathModel(angles)
+                X, Y, Z, roll, pitch, yaw = robot.forwardKinematic(angles_converted)
+                P_start = [X, Y, Z, np.degrees(roll), np.degrees(pitch), np.degrees(yaw)]
+            else:
+                P_start = list(linear_target_pos)
+
+            P_goal = list(P_start)
+            P_goal[idx] += direction * step
+
+            accuracy = max(2, min(50, int(abs(step)) + 1))
+
+            try:
+                q_matrix = robot.linearInterpolation(P_start, P_goal, accuracy)
+            except Exception as e:
+                linear_error_text.value = "Nie mozna wykonac ruchu"
+                page.update()
+                return
+
+            if np.isnan(q_matrix).any():
+                linear_error_text.value = "Nie mozna wykonac ruchu (poza zasiegiem)"
+                page.update()
+                return
+
+            linear_error_text.value = ""
+            page.update()
+
+            linear_target_pos = P_goal
+
+            try:
+                speed = int(speed_change_text.value)
+                if speed < 0: speed = 0
+                if speed > 4095: speed = 4095
+            except (ValueError, TypeError):
+                speed = 200
+
+            for i in range(1, q_matrix.shape[1]):
+                angles_conv = robot.angleConvertToRealModel(q_matrix[:, i])
+                positions = [max(0, min(4095, int(round((val_deg * 4095.0) / 360.0)))) for val_deg in angles_conv]
+                conn.sendMessage(positions, speed)
+                await asyncio.sleep(0.03)
+
     axis = ["X","Y","Z","roll","pitch","yaw",]
 
     cont_control_panel = ft.Container(
-        content=ft.Column(
+        content=ft.Row(
             controls=[
-                ft.Row(controls= [double_button(axi) for axi in axis], spacing=10, alignment=ft.MainAxisAlignment.CENTER),
-                ft.Row(controls= global_pos_baner, spacing=10, alignment=ft.MainAxisAlignment.CENTER)
+                ft.Column(
+                    controls=[
+                        ft.Row(controls= [double_button(axi, on_plus=lambda e, i=idx: move_linear(i, 1), on_minus=lambda e, i=idx: move_linear(i, -1), on_release=lambda e: reset_linear_target()) for idx, axi in enumerate(axis)], spacing=10, alignment=ft.MainAxisAlignment.CENTER),
+                        ft.Row(controls= global_pos_baner, spacing=10, alignment=ft.MainAxisAlignment.CENTER),
+                        linear_error_text
+                    ],
+                    alignment=ft.MainAxisAlignment.CENTER,
+                    horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+                    spacing=6
+                ),
+                ft.Column(
+                    controls=[
+                        step_pos_text,
+                        step_ang_text
+                    ],
+                    alignment=ft.MainAxisAlignment.CENTER,
+                    horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+                    spacing=10
+                )
             ],
             alignment=ft.MainAxisAlignment.CENTER,
-            horizontal_alignment=ft.CrossAxisAlignment.CENTER,
-            spacing=10
+            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            spacing=15
         ),
         width = 600,
         height = 200,
