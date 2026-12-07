@@ -7,34 +7,13 @@ EXTERNPROTO "../protos/robot_6dof.proto"
 WorldInfo {
 }
 Viewpoint {
-  orientation 0.10995673558822291 -0.0933997999882367 -0.9895382729641836 4.221296104827083
-  position 0.24853259631293934 -0.4950975097296209 0.25906170874549767
+  orientation 0.0710682312313042 -0.11765634817675692 -0.9905080970105009 4.7685089968258865
+  position -0.02537260725254963 -0.7304028468182626 0.26320537809612676
 }
 TexturedBackground {
 }
 TexturedBackgroundLight {
 }
 robot_6dof {
-  hidden translation_1 4.906328288764496e-07 7.864747615855296e-09 -0.0005350831226438799
-  hidden rotation_1 0.01405681058732783 0.9999011974669023 3.715328449361365e-05 1.2910778960118197e-05
-  hidden position_1_0 -3.889340997448163e-11
-  hidden translation_2 0 0 0.15
-  hidden rotation_2 0 0 1 0
-  hidden position_2_0 0.5235961726943934
-  hidden translation_3 0 0 -0.029075
-  hidden rotation_3 0 1 0 1.0471998272464753
-  hidden position_3_0 -0.7853989348134466
-  hidden translation_4 0 0 0.054
-  hidden rotation_4 0 -0.9999999999999999 0 0.7853970651495897
-  hidden position_4_0 -3.739490322078728e-13
-  hidden translation_5 0 0 0.093255
-  hidden rotation_5 0 0 1 0
-  hidden position_5_0 0.34906593008768816
-  hidden translation_6 0 0 0.027
-  hidden rotation_6 0 -1 0 0.349065930087688
-  hidden position_6_0 8.317520834668266e-13
-  hidden translation_7 0 0 0.093225
-  controller "check_space"
-  supervisor TRUE
-  selfCollision TRUE
+  controller "my_controler"
 }

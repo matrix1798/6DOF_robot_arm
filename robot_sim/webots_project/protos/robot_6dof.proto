@@ -2,7 +2,7 @@
 # license: Apache License 2.0
 # license url: http://www.apache.org/licenses/LICENSE-2.0
 # This is a proto file for Webots for the robot_6dof
-# Extracted from: D:/studia/PDI/robot_sim/urdf/robot_6dof.urdf
+# Extracted from: D:/studia/PDI/6DOF_robot_arm/robot_sim/urdf/robot_6dof.urdf
 
 PROTO robot_6dof [
   field  SFVec3f     translation     0 0 0
@@ -47,8 +47,8 @@ PROTO robot_6dof [
               RotationalMotor {
                 name "joint_1"
                 maxVelocity 1.0
-                minPosition -3.14159265359
-                maxPosition 3.14159265359
+                minPosition -3.106686
+                maxPosition 3.176499
                 maxTorque 10.0
               }
               PositionSensor {
@@ -82,8 +82,8 @@ PROTO robot_6dof [
                     RotationalMotor {
                       name "joint_2"
                       maxVelocity 1.0
-                      minPosition -3.14159265359
-                      maxPosition 3.14159265359
+                      minPosition -1.764528
+                      maxPosition 1.841322
                       maxTorque 10.0
                     }
                     PositionSensor {
@@ -92,7 +92,6 @@ PROTO robot_6dof [
                   ]
                   endPoint Solid {
                     translation 0.000000 0.000000 -0.029075
-                    rotation 0.000000 1.000000 0.000000 1.570796
                     children [
                       Pose {
                         translation 0.000000 0.000000 -0.120925
@@ -118,8 +117,8 @@ PROTO robot_6dof [
                           RotationalMotor {
                             name "joint_3"
                             maxVelocity 1.0
-                            minPosition -3.14159265359
-                            maxPosition 3.14159265359
+                            minPosition -2.125462
+                            maxPosition 2.148849
                             maxTorque 10.0
                           }
                           PositionSensor {
@@ -128,7 +127,6 @@ PROTO robot_6dof [
                         ]
                         endPoint Solid {
                           translation 0.000000 0.000000 0.054000
-                          rotation 0.000000 -1.000000 0.000000 1.570796
                           children [
                             Pose {
                               translation 0.000000 0.000000 -0.174925
@@ -154,8 +152,8 @@ PROTO robot_6dof [
                                 RotationalMotor {
                                   name "joint_4"
                                   maxVelocity 1.0
-                                  minPosition -3.14159265359
-                                  maxPosition 3.14159265359
+                                  minPosition -2.418154
+                                  maxPosition 3.865032
                                   maxTorque 10.0
                                 }
                                 PositionSensor {
@@ -189,8 +187,8 @@ PROTO robot_6dof [
                                       RotationalMotor {
                                         name "joint_5"
                                         maxVelocity 1.0
-                                        minPosition -3.14159265359
-                                        maxPosition 3.14159265359
+                                        minPosition -2.195624
+                                        maxPosition 2.209587
                                         maxTorque 10.0
                                       }
                                       PositionSensor {

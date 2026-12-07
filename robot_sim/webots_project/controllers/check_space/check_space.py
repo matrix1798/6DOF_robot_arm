@@ -19,8 +19,8 @@ NEIGHBORS_26 = False    # False = 6 sąsiadów (±X, ±Y, ±Z), True = 26 sąsia
 MIN_Z_MM = 0.0          # minimalna wysokość Z [mm]
 
 # Lista orientacji efektora (roll, pitch, yaw) w stopniach do przetestowania w każdym punkcie
-ROLL_LIST = [0.0, -45.0, 45.0, -90.0, 90.0]
-PITCH_LIST = [0.0, -45.0, 45.0, -90.0, 90.0, 180.0]
+ROLL_LIST = [0.0, -90.0, 90.0]
+PITCH_LIST = [0.0, 90.0, 180.0]
 YAW_LIST = [0.0]
 ORIENTATIONS_DEG = list(product(ROLL_LIST, PITCH_LIST, YAW_LIST))
 
@@ -33,7 +33,7 @@ WEBOTS_USE_DIRECTION = True
 # Parametry symulacji Webots
 JOINTS_NAME = ["joint_1", "joint_2", "joint_3", "joint_4", "joint_5", "joint_6"]
 MOTOR_VELOCITY = 10.0   # [rad/s]
-SETTLE_STEPS = 12       # kroki na dojazd do pozycji docelowej
+SETTLE_STEPS = 6        # kroki na dojazd do pozycji docelowej
 CHECK_STEPS = 3         # kroki sprawdzania kolizji w pozycji docelowej
 
 # Plik wyjściowy
@@ -55,9 +55,23 @@ def convert_ik_to_webots(robot: robot6DOF, phi_rad):
         angle_ik_deg = np.degrees(phi_rad[i])
         dh_offset = robot.limits_map["dh_zero"][i]
         direction = robot.limits_map["direction"][i]
+        mech_offset = robot.limits_map["offset"][i]
+        min_angle = robot.limits_map["min_angle"][i]
+        max_angle = robot.limits_map["max_angle"][i]
 
         delta_phi = ((angle_ik_deg - dh_offset + 180.0) % 360.0) - 180.0
         angle_deg = (direction * delta_phi) if WEBOTS_USE_DIRECTION else delta_phi
+        servo_angle = 180.0 + angle_deg + mech_offset
+
+        if servo_angle < min_angle and servo_angle + 360.0 <= max_angle:
+            angle_deg += 360.0
+            servo_angle += 360.0
+        elif servo_angle > max_angle and servo_angle - 360.0 >= min_angle:
+            angle_deg -= 360.0
+            servo_angle -= 360.0
+
+        if servo_angle < min_angle or servo_angle > max_angle:
+            return None, None
 
         webots_deg.append(angle_deg)
         webots_rad.append(math.radians(angle_deg))
@@ -137,6 +151,8 @@ def find_start_grid_cell(robot: robot6DOF, supervisor, robot_node, engines, time
                 if phi is None:
                     continue
                 webots_rad, _ = convert_ik_to_webots(robot, phi)
+                if webots_rad is None:
+                    continue
                 ok = is_pose_collision_free(supervisor, robot_node, engines, webots_rad, timestep)
                 if ok:
                     print(f"Punkt startowy siatki: ({x:.1f}, {y:.1f}, {z:.1f}) mm")
@@ -222,6 +238,8 @@ def main():
                         continue
 
                     webots_rad, webots_deg = convert_ik_to_webots(robot, phi)
+                    if webots_rad is None:
+                        continue
 
                     ok = is_pose_collision_free(
                         supervisor, robot_node, engines, webots_rad, timestep
@@ -270,7 +288,9 @@ def main():
                     f"Pozy (pkt+kąt): {reachable_poses} | Kolejka: {len(queue)} | Czas: {elapsed:.1f}s"
                 )
 
-    elapsed = time.time() - t_start
+        elapsed = time.time() - t_start
+        writer.writerow(["total_time_s", round(elapsed, 2)])
+
     print("\n===== PODSUMOWANIE PRZESTRZENI ROBOCZEJ =====")
     print(f"Zapisano do: {OUTPUT_CSV}")
     print(f"Sprawdzone punkty siatki: {checked_points}")

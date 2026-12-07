@@ -11,7 +11,16 @@ from .tools.kinematicTools import robot6DOF
 from code.connection import servoConect
 
 L_0, L_1, L_2, L_3, L_4, L_5 = 120.925, 54, 93.255, 27, 103.225, 0.0
-robot = robot6DOF(L_0, L_1, L_2, L_3, L_4, L_5)
+
+limits_map = {
+            'min_angle': [ 0.0,  80.6,  58.0,   0.0,  27.6,   0.0],
+            'max_angle': [360.0, 287.2, 302.9, 360.0, 280, 360.0],
+            'offset':    [ -2.0,   1.7,   -0.22, -41.45, -26.6,   0.0],
+            'dh_zero':   [  0.0,  90.0, -90.0, 180.0,  0.0,    0.0],
+            'direction': [   -1,     1,     1,     -1,   -1,     1]
+            }
+
+robot = robot6DOF(L_0, L_1, L_2, L_3, L_4, L_5, limits_map)
 
 global_pos_X, global_pos_Y, global_pos_Z, global_pos_roll, global_pos_pitch, global_pos_yaw = [0.0 for _ in range(6)]
 

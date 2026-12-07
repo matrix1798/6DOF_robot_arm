@@ -18,9 +18,9 @@ class robot6DOF:
                 
                 if limits_map == None:
                         self.limits_map = {
-                                        'min_angle': [ 40.0,  90.0,  60.0,   0.0,  25.0,   0.0],
-                                        'max_angle': [320.0, 290.0, 300.0, 360.0, 280.0, 360.0],
-                                        'offset':    [ -4.0,   3.0,   1.0, -42.0, -26.0,   0.0],
+                                        'min_angle': [ 0.0,  80.6,  58.0,   0.0,  27.6,   0.0],
+                                        'max_angle': [360.0, 287.2, 302.9, 360.0, 280, 360.0],
+                                        'offset':    [ -2.0,   1.7,   -0.22, -41.45, -26.6,   0.0],
                                         'dh_zero':   [  0.0,  90.0, -90.0, 180.0,  0.0,    0.0],
                                         'direction': [   -1,     1,     1,     -1,   -1,     1]
                                         }
@@ -61,6 +61,8 @@ class robot6DOF:
                 yaw = np.atan2(H_mat_result[1,0], H_mat_result[0,0])
 
                 return X, Y, Z, roll, pitch, yaw
+
+
 
         def inverseKinematic(self,X,Y,Z,roll,pitch,yaw, elbow_pos:str = 'up', show_angles = True):
 
@@ -150,7 +152,7 @@ class robot6DOF:
                         phi_5 = np.atan2(-R_3_6[2, 1], R_3_6[2, 0])
                 
                 if show_angles:
-                        print(f'Goal position: x: {X}m, y: {Y}, z: {Z}\nroll: {r}, pitch: {p}, yaw: {yaw}')
+                        print(f'Goal position: x: {X}, y: {Y}, z: {Z}\nroll: {r}, pitch: {p}, yaw: {yaw}')
                         print(f'Phi_0 = {np.degrees(phi_0):.3f}')
                         print(f'Phi_1 = {np.degrees(phi_1):.3f}')
                         print(f'Phi_2 = {np.degrees(phi_2):.3f}')
@@ -160,18 +162,36 @@ class robot6DOF:
 
                 return [phi_0, phi_1, phi_2, phi_3, phi_4, phi_5]
 
-        @classmethod
-        def axialInterpolation(cls,start_phi,stop_phi,accuracy):
+        def axialInterpolation(self, P_start:list, P_goal:list, accuracy, max_v, max_a = None):
 
-                phi_list = []
+                """
+                Input:
+                P_start  - value of start position of effector
+                P_goal   - value of goal position of effector
+                accuracy - number of steps between start and goal position of each joint
+                max_v    - max velocity of each servo [rad/s]
 
-                for i in range(len(start_phi)):
-                        phi_vec = np.linspace(start_phi[i],stop_phi[i],accuracy)
-                        phi_list.append(phi_vec)
+                """
 
-                phi_matrix = np.column_stack(phi_list)
-                
-                return phi_matrix
+                start_phi = self.inverseKinematic(*P_start, show_angles=False)
+                goal_phi = self.inverseKinematic(*P_goal, show_angles=False)
+
+                dif_phi = np.array(start_phi) - np.array(goal_phi)
+                abs_dif_phi = np.abs(dif_phi)
+
+                idx = np.argmax(abs_dif_phi)
+
+                if abs_dif_phi[idx] < 1e-3:
+                        return [0.0] * 6, goal_phi
+
+                time_total = abs_dif_phi[idx] / max_v
+
+                new_speed_list = []
+                for i in range(6):
+                        new_speed = abs_dif_phi[i]/time_total
+                        new_speed_list.append(new_speed)
+
+                return new_speed_list, goal_phi
 
         def linearInterpolation(self, P_start:list, P_goal:list, accuracy):
                 """
@@ -235,7 +255,11 @@ class robot6DOF:
 
                 return q_matrix
 
-        def angleConvert (self,angles):
+        def angleConvertToRealModel (self,angles):
+
+                """
+                This function convert angles from math kinematic model to real robot model.
+                """
 
                 angles_coverted = []
 
@@ -248,7 +272,7 @@ class robot6DOF:
                         direction = self.limits_map['direction'][i]
 
                         delta_phi = ((angle_IK - dh_offset + 180.0) % 360.0) - 180.0
-                        angle_convert = 180.8 + direction*delta_phi + mech_offset
+                        angle_convert = 180.0 + direction*delta_phi + mech_offset
 
                         if angle_convert > max_angle:
                                 angle_convert = max_angle
@@ -257,4 +281,26 @@ class robot6DOF:
 
                         angles_coverted.append(angle_convert)
 
-                return angles_coverted      
+                return angles_coverted
+
+        def angleConvertToMathModel(self, angles):
+
+                """
+                This function convert angles from real model of robot to kinematic math model.
+                """
+
+                angles_converted = []
+
+                for i in range(6):
+                        servo_angle = float(angles[i])
+                        mech_offset = self.limits_map['offset'][i]
+                        dh_offset = self.limits_map['dh_zero'][i]
+                        direction = self.limits_map['direction'][i]
+
+                        delta_phi = (servo_angle - 180.0 - mech_offset) / direction
+                        angle_math_deg = ((delta_phi + dh_offset + 180.0) % 360.0) - 180.0
+                        angle_math_rad = np.radians(angle_math_deg)
+
+                        angles_converted.append(angle_math_rad)
+
+                return angles_converted
