@@ -55,8 +55,14 @@ async def main(page: ft.Page):
                     positions.append(current_pos)
                      
             else:
+                try:
+                    val_float = float(val.replace(",", "."))
+                except (ValueError, TypeError):
+                    print(f"Nieprawidlowy kat dla serwa {idx+1}")
+                    return
                 # map value 0-360 to 0-4095
-                val = int((int(val) * 4095 )/ 360)
+                val = int(round((val_float * 4095.0) / 360.0))
+                val = max(0, min(4095, val))
                 positions.append(val)
 
         try:
@@ -82,7 +88,9 @@ async def main(page: ft.Page):
     for i in range(6):
         servo_pos_set_baner.append(ft.TextField(
             label= str(i+1),
-            width=70
+            width=70,
+            color=ft.Colors.BLACK,
+            label_style=ft.TextStyle(color=ft.Colors.BLACK)
         ))
 
     btn_send_positions = ft.Button(
@@ -228,7 +236,9 @@ async def main(page: ft.Page):
     speed_change_text = ft.TextField(
         label = 'Predkosc:',
         value = '200',
-        width = 160
+        width = 160,
+        color = ft.Colors.BLACK,
+        label_style = ft.TextStyle(color=ft.Colors.BLACK)
     )
 
     #-----------------------
@@ -287,12 +297,12 @@ async def main(page: ft.Page):
             for i , angle in enumerate(angles_conv):
                 compute_servo_pos_list[i].value = f"Servo {i+1}: {angle:.2f}"
 
-    text_X_pos = ft.TextField(label = 'X', width = 70)
-    text_Y_pos = ft.TextField(label = 'Y', width = 70)
-    text_Z_pos = ft.TextField(label = 'Z', width = 70)
-    text_roll_pos = ft.TextField(label = 'roll', width = 70)
-    text_pitch_pos = ft.TextField(label = 'pitch', width = 70)
-    text_yaw_pos = ft.TextField(label = 'yaw', width = 70)
+    text_X_pos = ft.TextField(label = 'X', width = 70, color = ft.Colors.BLACK, label_style = ft.TextStyle(color=ft.Colors.BLACK))
+    text_Y_pos = ft.TextField(label = 'Y', width = 70, color = ft.Colors.BLACK, label_style = ft.TextStyle(color=ft.Colors.BLACK))
+    text_Z_pos = ft.TextField(label = 'Z', width = 70, color = ft.Colors.BLACK, label_style = ft.TextStyle(color=ft.Colors.BLACK))
+    text_roll_pos = ft.TextField(label = 'roll', width = 70, color = ft.Colors.BLACK, label_style = ft.TextStyle(color=ft.Colors.BLACK))
+    text_pitch_pos = ft.TextField(label = 'pitch', width = 70, color = ft.Colors.BLACK, label_style = ft.TextStyle(color=ft.Colors.BLACK))
+    text_yaw_pos = ft.TextField(label = 'yaw', width = 70, color = ft.Colors.BLACK, label_style = ft.TextStyle(color=ft.Colors.BLACK))
     btn_IK = ft.Button(content = 'Send', on_click = sendIK)
     btn_check_IK = ft.Button(content='Check', on_click= checkIK)
 
@@ -426,13 +436,17 @@ async def main(page: ft.Page):
     step_pos_text = ft.TextField(
         label = 'Krok [mm]:',
         value = '5.0',
-        width = 95
+        width = 95,
+        color = ft.Colors.BLACK,
+        label_style = ft.TextStyle(color=ft.Colors.BLACK)
     )
 
     step_ang_text = ft.TextField(
         label = 'Krok [°]:',
         value = '5.0',
-        width = 95
+        width = 95,
+        color = ft.Colors.BLACK,
+        label_style = ft.TextStyle(color=ft.Colors.BLACK)
     )
 
     linear_error_text = ft.Text(
@@ -550,7 +564,9 @@ async def main(page: ft.Page):
     step_servo_text = ft.TextField(
         label = 'Krok:',
         value = '0.1',
-        width = 70
+        width = 70,
+        color = ft.Colors.BLACK,
+        label_style = ft.TextStyle(color=ft.Colors.BLACK)
     )
 
     servo_target_angles = [None] * 6
@@ -858,6 +874,7 @@ async def main(page: ft.Page):
         value="pos",
         width=220,
         color=ft.Colors.BLACK,
+        label_style=ft.TextStyle(color=ft.Colors.BLACK),
         options=[ft.dropdown.Option(k, v[0]) for k, v in metrics_config.items()],
         on_select=on_metric_select,
     )
@@ -1044,9 +1061,9 @@ async def main(page: ft.Page):
             effector_pos_X.value = f"X: {X:.3f}"
             effector_pos_Y.value = f"Y: {Y:.3f}"
             effector_pos_Z.value = f"Z: {Z:.3f}"
-            effector_pos_r.value = f"roll: {roll:.2f}"
-            effector_pos_p.value = f"pitch: {pitch:.2f}"
-            effector_pos_y.value = f"yaw: {yaw:.2f}"
+            effector_pos_r.value = f"roll: {np.rad2deg(roll):.2f}"
+            effector_pos_p.value = f"pitch: {np.rad2deg(pitch):.2f}"
+            effector_pos_y.value = f"yaw: {np.rad2deg(yaw):.2f}"
 
             if tabs.selected_index == 1:
                 refresh_charts()

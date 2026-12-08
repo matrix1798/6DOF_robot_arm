@@ -14,13 +14,13 @@ from kinematicTools import robot6DOF
 L_0, L_1, L_2, L_3, L_4, L_5 = (120.925, 54.0, 93.255, 27.0, 103.225, 0.0)
 
 # Siatka przestrzenna [mm]
-STEP_MM = 25.0          # krok przeszukiwania [mm]
+STEP_MM = 10.0          # krok przeszukiwania [mm]
 NEIGHBORS_26 = False    # False = 6 sąsiadów (±X, ±Y, ±Z), True = 26 sąsiadów
 MIN_Z_MM = 0.0          # minimalna wysokość Z [mm]
 
 # Lista orientacji efektora (roll, pitch, yaw) w stopniach do przetestowania w każdym punkcie
 ROLL_LIST = [0.0, -90.0, 90.0]
-PITCH_LIST = [0.0, 90.0, 180.0]
+PITCH_LIST = [0.0, -90.0, 90.0, 180.0]
 YAW_LIST = [0.0]
 ORIENTATIONS_DEG = list(product(ROLL_LIST, PITCH_LIST, YAW_LIST))
 
