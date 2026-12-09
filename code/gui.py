@@ -41,6 +41,25 @@ async def main(page: ft.Page):
         print(f"Port inizialization error: {e}")
         return
 
+    def parse_float(value):
+        if value is None:
+            raise ValueError
+        s = str(value).strip().replace(",", ".")
+        if not s:
+            raise ValueError
+        num = float(s)
+        if not np.isfinite(num):
+            raise ValueError
+        return num
+
+    def parse_int(value):
+        if value is None:
+            raise ValueError
+        s = str(value).strip()
+        if not s:
+            raise ValueError
+        return int(s)
+
     def sendMessage(e):
         reset_linear_target()
         positions = []
@@ -48,17 +67,21 @@ async def main(page: ft.Page):
         for idx in range(6):
             val = servo_pos_set_baner[idx].value
 
-            if not val:
+            if not val or not str(val).strip():
                 if not conn.has_feedback:
                     print("Brak feedbacku z ESP32")
                     return
-                current_pos = int(conn.pos_array[idx])
+                try:
+                    current_pos = int(conn.pos_array[idx])
+                except (ValueError, TypeError):
+                    print(f"Nieprawidlowy feedback dla serwa {idx+1}")
+                    return
                 positions.append(current_pos)
                 new_target_angles.append((current_pos / 4095.0) * 360.0)
                      
             else:
                 try:
-                    val_float = float(val.replace(",", "."))
+                    val_float = parse_float(val)
                 except (ValueError, TypeError):
                     print(f"Nieprawidlowy kat dla serwa {idx+1}")
                     return
@@ -69,7 +92,7 @@ async def main(page: ft.Page):
                 new_target_angles.append(max(0.0, min(360.0, val_float)))
 
         try:
-            speed = int(speed_change_text.value)
+            speed = parse_int(speed_change_text.value)
 
             if speed < 0:
                 speed = 0
@@ -80,8 +103,11 @@ async def main(page: ft.Page):
             print("Nieprawidłowa prędkość")
             return
 
-        
-        conn.sendMessage(positions,speed)
+        try:
+            conn.sendMessage(positions, speed)
+        except Exception as err:
+            print(f"Blad wysylania do sterownika: {err}")
+            return
         for idx in range(6):
             servo_target_angles[idx] = new_target_angles[idx]
         
@@ -250,59 +276,99 @@ async def main(page: ft.Page):
     # Invers kinematic baner
     #-----------------------
 
+    ik_error_text = ft.Text(value="", color=ft.Colors.RED, size=12)
+
     def sendIK(e):
             positions = []
 
-            try: 
-                X = float(text_X_pos.value)
-                Y = float(text_Y_pos.value)
-                Z = float(text_Z_pos.value)
-                roll = float(text_roll_pos.value)
-                pitch = float(text_pitch_pos.value)
-                yaw = float(text_yaw_pos.value)
+            try:
+                X = parse_float(text_X_pos.value)
+                Y = parse_float(text_Y_pos.value)
+                Z = parse_float(text_Z_pos.value)
+                roll = parse_float(text_roll_pos.value)
+                pitch = parse_float(text_pitch_pos.value)
+                yaw = parse_float(text_yaw_pos.value)
 
-                speed = int(speed_change_text.value)
+                speed = parse_int(speed_change_text.value)
                 if speed < 0: speed = 0
                 if speed > 4095: speed = 4095
 
-            except(ValueError,TypeError):
-                print('Nie poprawny format danych w IK')
+            except (ValueError, TypeError):
+                ik_error_text.value = "Nieprawidlowy format danych w IK"
+                page.update()
                 return
 
-            angles = robot.inverseKinematic(X, Y, Z, roll, pitch, yaw, elbow_pos='up',show_angles=False)
-            if np.isnan(angles).any():
-                print('Pozycja poza zasiegiem w IK')
+            try:
+                with np.errstate(invalid="ignore", divide="ignore"):
+                    angles = robot.inverseKinematic(X, Y, Z, roll, pitch, yaw, elbow_pos='up', show_angles=False)
+            except Exception:
+                ik_error_text.value = "Blad obliczen IK"
+                page.update()
+                return
+
+            if angles is None or np.isnan(angles).any() or np.isinf(angles).any():
+                ik_error_text.value = "Pozycja poza zasiegiem w IK"
+                page.update()
                 return
 
             angles_conv = robot.angleConvertToRealModel(angles)
             
             for idx in range(6):
                 val_deg = angles_conv[idx]
-                        
                 val_mapped = max(0, min(4095, int(round((val_deg * 4095.0) / 360.0))))
-                
                 positions.append(val_mapped)
             
-            conn.sendMessage(positions,speed)
+            try:
+                conn.sendMessage(positions, speed)
+            except Exception as err:
+                ik_error_text.value = f"Blad wysylania: {err}"
+                page.update()
+                return
+
+            ik_error_text.value = ""
             for idx in range(6):
                 servo_target_angles[idx] = float(angles_conv[idx])
             set_linear_target([X, Y, Z, roll, pitch, yaw])
             page.update()
 
     def checkIK(e):
+            try:
+                X = parse_float(text_X_pos.value)
+                Y = parse_float(text_Y_pos.value)
+                Z = parse_float(text_Z_pos.value)
+                roll = parse_float(text_roll_pos.value)
+                pitch = parse_float(text_pitch_pos.value)
+                yaw = parse_float(text_yaw_pos.value)
+            except (ValueError, TypeError):
+                ik_error_text.value = "Nieprawidlowy format danych w IK"
+                for txt in compute_servo_pos_list:
+                    txt.value = ""
+                page.update()
+                return
 
-            X = float(text_X_pos.value)
-            Y = float(text_Y_pos.value)
-            Z = float(text_Z_pos.value)
-            roll = float(text_roll_pos.value)
-            pitch = float(text_pitch_pos.value)
-            yaw = float(text_yaw_pos.value)
+            try:
+                with np.errstate(invalid="ignore", divide="ignore"):
+                    angles = robot.inverseKinematic(X, Y, Z, roll, pitch, yaw, elbow_pos='up', show_angles=False)
+            except Exception:
+                ik_error_text.value = "Blad obliczen IK"
+                for txt in compute_servo_pos_list:
+                    txt.value = ""
+                page.update()
+                return
 
-            angles = robot.inverseKinematic(X, Y, Z, roll, pitch, yaw, elbow_pos='up', show_angles=False)
+            if angles is None or np.isnan(angles).any() or np.isinf(angles).any():
+                ik_error_text.value = "Pozycja poza zasiegiem w IK"
+                for txt in compute_servo_pos_list:
+                    txt.value = ""
+                page.update()
+                return
+
             angles_conv = robot.angleConvertToRealModel(angles)
+            ik_error_text.value = ""
 
-            for i , angle in enumerate(angles_conv):
+            for i, angle in enumerate(angles_conv):
                 compute_servo_pos_list[i].value = f"Servo {i+1}: {angle:.2f}"
+            page.update()
 
     text_X_pos = ft.TextField(label = 'X', width = 70, color = ft.Colors.BLACK, label_style = ft.TextStyle(color=ft.Colors.BLACK))
     text_Y_pos = ft.TextField(label = 'Y', width = 70, color = ft.Colors.BLACK, label_style = ft.TextStyle(color=ft.Colors.BLACK))
@@ -346,7 +412,15 @@ async def main(page: ft.Page):
     ) 
 
     cont_IK_baner = ft.Container(
-        content=IK_baner_column,
+        content=ft.Column(
+            controls=[
+                IK_baner_column,
+                ik_error_text
+            ],
+            alignment=ft.MainAxisAlignment.CENTER,
+            horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+            spacing=6
+        ),
         width = 600,
         height = 250,
         border = ft.Border.all(1,"#172033"),
@@ -449,7 +523,7 @@ async def main(page: ft.Page):
     step_pos_text = ft.TextField(
         label = 'Krok [mm]:',
         value = '5.0',
-        width = 95,
+        width = 68,
         color = ft.Colors.BLACK,
         label_style = ft.TextStyle(color=ft.Colors.BLACK)
     )
@@ -457,7 +531,23 @@ async def main(page: ft.Page):
     step_ang_text = ft.TextField(
         label = 'Krok [°]:',
         value = '5.0',
-        width = 95,
+        width = 68,
+        color = ft.Colors.BLACK,
+        label_style = ft.TextStyle(color=ft.Colors.BLACK)
+    )
+
+    linear_steps_text = ft.TextField(
+        label = 'Kroki:',
+        value = '10',
+        width = 68,
+        color = ft.Colors.BLACK,
+        label_style = ft.TextStyle(color=ft.Colors.BLACK)
+    )
+
+    linear_delay_text = ft.TextField(
+        label = 'Czas [ms]:',
+        value = '30',
+        width = 68,
         color = ft.Colors.BLACK,
         label_style = ft.TextStyle(color=ft.Colors.BLACK)
     )
@@ -489,38 +579,67 @@ async def main(page: ft.Page):
         async with linear_lock:
             if idx < 3:
                 try:
-                    step = float(step_pos_text.value)
+                    step = parse_float(step_pos_text.value)
                 except (ValueError, TypeError):
-                    step = 5.0
+                    linear_error_text.value = "Nieprawidlowy krok pozycji"
+                    page.update()
+                    return
             else:
                 try:
-                    step = float(step_ang_text.value)
+                    step = parse_float(step_ang_text.value)
                 except (ValueError, TypeError):
-                    step = 5.0
+                    linear_error_text.value = "Nieprawidlowy krok kata"
+                    page.update()
+                    return
 
             if linear_target_pos is None:
-                angles = np.zeros(6)
-                for j in range(6):
-                    angles[j] = (int(conn.pos_array[j]) / 4095.0) * 360.0
-                angles_converted = robot.angleConvertToMathModel(angles)
-                X, Y, Z, roll, pitch, yaw = robot.forwardKinematic(angles_converted)
-                P_start = [X, Y, Z, np.degrees(roll), np.degrees(pitch), np.degrees(yaw)]
+                if not conn.has_feedback:
+                    linear_error_text.value = "Brak feedbacku z ESP32"
+                    page.update()
+                    return
+                try:
+                    angles = np.zeros(6)
+                    for j in range(6):
+                        angles[j] = (int(conn.pos_array[j]) / 4095.0) * 360.0
+                    angles_converted = robot.angleConvertToMathModel(angles)
+                    with np.errstate(invalid="ignore", divide="ignore"):
+                        X, Y, Z, roll, pitch, yaw = robot.forwardKinematic(angles_converted)
+                    P_start = [X, Y, Z, np.degrees(roll), np.degrees(pitch), np.degrees(yaw)]
+                    if np.isnan(P_start).any() or np.isinf(P_start).any():
+                        raise ValueError
+                except Exception:
+                    linear_error_text.value = "Blad odczytu pozycji startowej"
+                    page.update()
+                    return
             else:
                 P_start = list(linear_target_pos)
 
             P_goal = list(P_start)
             P_goal[idx] += direction * step
 
-            accuracy = max(2, min(50, int(abs(step)) + 1))
+            try:
+                accuracy = parse_int(linear_steps_text.value)
+                if accuracy < 2:
+                    accuracy = 2
+            except (ValueError, TypeError):
+                accuracy = 10
 
             try:
-                q_matrix = robot.linearInterpolation(P_start, P_goal, accuracy)
-            except Exception as e:
+                delay_s = parse_float(linear_delay_text.value) / 1000.0
+                if delay_s < 0:
+                    delay_s = 0.0
+            except (ValueError, TypeError):
+                delay_s = 0.03
+
+            try:
+                with np.errstate(invalid="ignore", divide="ignore"):
+                    q_matrix = robot.linearInterpolation(P_start, P_goal, accuracy)
+            except Exception:
                 linear_error_text.value = "Nie mozna wykonac ruchu"
                 page.update()
                 return
 
-            if np.isnan(q_matrix).any():
+            if q_matrix is None or np.isnan(q_matrix).any() or np.isinf(q_matrix).any():
                 linear_error_text.value = "Nie mozna wykonac ruchu (poza zasiegiem)"
                 page.update()
                 return
@@ -530,7 +649,7 @@ async def main(page: ft.Page):
             page.update()
 
             try:
-                speed = int(speed_change_text.value)
+                speed = parse_int(speed_change_text.value)
                 if speed < 0: speed = 0
                 if speed > 4095: speed = 4095
             except (ValueError, TypeError):
@@ -539,10 +658,15 @@ async def main(page: ft.Page):
             for i in range(1, q_matrix.shape[1]):
                 angles_conv = robot.angleConvertToRealModel(q_matrix[:, i])
                 positions = [max(0, min(4095, int(round((val_deg * 4095.0) / 360.0)))) for val_deg in angles_conv]
-                conn.sendMessage(positions, speed)
+                try:
+                    conn.sendMessage(positions, speed)
+                except Exception as err:
+                    linear_error_text.value = f"Blad wysylania: {err}"
+                    page.update()
+                    return
                 for j in range(6):
                     servo_target_angles[j] = float(angles_conv[j])
-                await asyncio.sleep(0.03)
+                await asyncio.sleep(delay_s)
 
     axis = ["X","Y","Z","roll","pitch","yaw",]
 
@@ -561,8 +685,16 @@ async def main(page: ft.Page):
                 ),
                 ft.Column(
                     controls=[
-                        step_pos_text,
-                        step_ang_text
+                        ft.Row(
+                            controls=[step_pos_text, step_ang_text],
+                            spacing=6,
+                            alignment=ft.MainAxisAlignment.CENTER
+                        ),
+                        ft.Row(
+                            controls=[linear_steps_text, linear_delay_text],
+                            spacing=6,
+                            alignment=ft.MainAxisAlignment.CENTER
+                        )
                     ],
                     alignment=ft.MainAxisAlignment.CENTER,
                     horizontal_alignment=ft.CrossAxisAlignment.CENTER,
@@ -571,7 +703,7 @@ async def main(page: ft.Page):
             ],
             alignment=ft.MainAxisAlignment.CENTER,
             vertical_alignment=ft.CrossAxisAlignment.CENTER,
-            spacing=15
+            spacing=8
         ),
         width = 600,
         height = 200,
@@ -596,7 +728,7 @@ async def main(page: ft.Page):
     def move_servo(idx, direction):
         reset_linear_target()
         try:
-            step = float(step_servo_text.value)
+            step = parse_float(step_servo_text.value)
         except (ValueError, TypeError):
             step = 0.1
 
@@ -605,7 +737,10 @@ async def main(page: ft.Page):
                 if not conn.has_feedback:
                     print("Brak feedbacku z ESP32")
                     return
-                servo_target_angles[j] = (int(conn.pos_array[j]) / 4095.0) * 360.0
+                try:
+                    servo_target_angles[j] = (int(conn.pos_array[j]) / 4095.0) * 360.0
+                except (ValueError, TypeError):
+                    return
 
         new_angle = servo_target_angles[idx] + direction * step
 
@@ -620,13 +755,16 @@ async def main(page: ft.Page):
         ]
 
         try:
-            speed = int(speed_change_text.value)
+            speed = parse_int(speed_change_text.value)
             if speed < 0: speed = 0
             if speed > 4095: speed = 4095
         except (ValueError, TypeError):
             speed = 200
 
-        conn.sendMessage(positions, speed)
+        try:
+            conn.sendMessage(positions, speed)
+        except Exception as err:
+            print(f"Blad wysylania do sterownika: {err}")
 
     servo_axis = [f"Joint {i+1}" for i in range(6)]
 
@@ -1041,50 +1179,54 @@ async def main(page: ft.Page):
     async def update_gui():
 
         while True:
+            try:
+                angles = np.zeros(6)
 
-            angles = np.zeros(6)
+                for idx in range(6):
 
-            for idx in range(6):
+                    pos_in_angle = int(conn.pos_array[idx])
 
-                pos_in_angle = int(conn.pos_array[idx])
+                    pos_in_angle = pos_in_angle/4095 * 360
 
-                pos_in_angle = pos_in_angle/4095 * 360
+                    angles[idx] = pos_in_angle
 
-                angles[idx] = pos_in_angle
+                    temp_val = int(conn.temp_array[idx])
+                    voltage_val = int(conn.voltage_array[idx]) * 0.1
+                    current_val = int(conn.current_array[idx]) * 0.0065
+                    move_val = int(conn.move_array[idx])
+                    load_val = int(conn.load_array[idx]) * 0.1
+                    speed_val = int(conn.speed_array[idx])
 
-                temp_val = int(conn.temp_array[idx])
-                voltage_val = int(conn.voltage_array[idx]) * 0.1
-                current_val = int(conn.current_array[idx]) * 0.0065
-                move_val = int(conn.move_array[idx])
-                load_val = int(conn.load_array[idx]) * 0.1
-                speed_val = int(conn.speed_array[idx])
+                    temp_text[idx].value = f"{temp_val} °C"
+                    pos_text[idx].value = f"{pos_in_angle:.2f}° ({int(conn.pos_array[idx])})"
+                    voltage_text[idx].value = f"{voltage_val:.1f} V"
+                    current_text[idx].value = f"{current_val:.3f} A"
+                    move_text[idx].value = f"{move_val}"
+                    load_text[idx].value = f"{load_val:.1f} %"
+                    speed_text[idx].value = f"{speed_val} st/s"
+                    global_servo_baner[idx].value = f"{pos_in_angle:.1f}"
 
-                temp_text[idx].value = f"{temp_val} °C"
-                pos_text[idx].value = f"{pos_in_angle:.2f}° ({int(conn.pos_array[idx])})"
-                voltage_text[idx].value = f"{voltage_val:.1f} V"
-                current_text[idx].value = f"{current_val:.3f} A"
-                move_text[idx].value = f"{move_val}"
-                load_text[idx].value = f"{load_val:.1f} %"
-                speed_text[idx].value = f"{speed_val} st/s"
-                global_servo_baner[idx].value = f"{pos_in_angle:.1f}"
+                # update position of efektor based on FK algorithm
 
-            # update position of efektor based on FK algorithm
+                angles_converted = robot.angleConvertToMathModel(angles)
 
-            angles_converted = robot.angleConvertToMathModel(angles)
+                with np.errstate(invalid="ignore", divide="ignore"):
+                    X, Y, Z, roll, pitch, yaw = robot.forwardKinematic(angles_converted)
 
-            X, Y, Z, roll, pitch, yaw = robot.forwardKinematic(angles_converted)
+                if np.isfinite(X) and np.isfinite(Y) and np.isfinite(Z) and np.isfinite(roll) and np.isfinite(pitch) and np.isfinite(yaw):
+                    effector_pos_X.value = f"X: {X:.3f}"
+                    effector_pos_Y.value = f"Y: {Y:.3f}"
+                    effector_pos_Z.value = f"Z: {Z:.3f}"
+                    effector_pos_r.value = f"roll: {np.rad2deg(roll):.2f}"
+                    effector_pos_p.value = f"pitch: {np.rad2deg(pitch):.2f}"
+                    effector_pos_y.value = f"yaw: {np.rad2deg(yaw):.2f}"
 
-            effector_pos_X.value = f"X: {X:.3f}"
-            effector_pos_Y.value = f"Y: {Y:.3f}"
-            effector_pos_Z.value = f"Z: {Z:.3f}"
-            effector_pos_r.value = f"roll: {np.rad2deg(roll):.2f}"
-            effector_pos_p.value = f"pitch: {np.rad2deg(pitch):.2f}"
-            effector_pos_y.value = f"yaw: {np.rad2deg(yaw):.2f}"
+                if tabs.selected_index == 1:
+                    refresh_charts()
 
-            if tabs.selected_index == 1:
-                refresh_charts()
-
-            page.update()
+                page.update()
+            except Exception as err:
+                print(f"Blad aktualizacji GUI: {err}")
             await asyncio.sleep(0.1)
 
     page.run_task(update_gui)
