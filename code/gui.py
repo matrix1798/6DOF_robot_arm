@@ -42,17 +42,19 @@ async def main(page: ft.Page):
         return
 
     def sendMessage(e):
+        reset_linear_target()
         positions = []
+        new_target_angles = []
         for idx in range(6):
             val = servo_pos_set_baner[idx].value
 
             if not val:
-                current_pos = conn.pos_array[idx]
-                
-                if current_pos == 0 or current_pos == '0':
-                    positions.append(2048) 
-                else:
-                    positions.append(current_pos)
+                if not conn.has_feedback:
+                    print("Brak feedbacku z ESP32")
+                    return
+                current_pos = int(conn.pos_array[idx])
+                positions.append(current_pos)
+                new_target_angles.append((current_pos / 4095.0) * 360.0)
                      
             else:
                 try:
@@ -64,6 +66,7 @@ async def main(page: ft.Page):
                 val = int(round((val_float * 4095.0) / 360.0))
                 val = max(0, min(4095, val))
                 positions.append(val)
+                new_target_angles.append(max(0.0, min(360.0, val_float)))
 
         try:
             speed = int(speed_change_text.value)
@@ -79,6 +82,8 @@ async def main(page: ft.Page):
 
         
         conn.sendMessage(positions,speed)
+        for idx in range(6):
+            servo_target_angles[idx] = new_target_angles[idx]
         
     #---------------------------
     # Set manual servos position
@@ -256,31 +261,33 @@ async def main(page: ft.Page):
                 pitch = float(text_pitch_pos.value)
                 yaw = float(text_yaw_pos.value)
 
-                global_pos_X = X
-                global_pos_Y = Y
-                global_pos_Z = Z
-                global_pos_roll = roll
-                global_pos_yaw = yaw
-                global_pos_pitch = pitch
-
                 speed = int(speed_change_text.value)
                 if speed < 0: speed = 0
                 if speed > 4095: speed = 4095
 
             except(ValueError,TypeError):
                 print('Nie poprawny format danych w IK')
+                return
 
             angles = robot.inverseKinematic(X, Y, Z, roll, pitch, yaw, elbow_pos='up',show_angles=False)
+            if np.isnan(angles).any():
+                print('Pozycja poza zasiegiem w IK')
+                return
+
             angles_conv = robot.angleConvertToRealModel(angles)
             
             for idx in range(6):
                 val_deg = angles_conv[idx]
                         
-                val_mapped = int((val_deg * 4095 )/ 360)
+                val_mapped = max(0, min(4095, int(round((val_deg * 4095.0) / 360.0))))
                 
                 positions.append(val_mapped)
             
             conn.sendMessage(positions,speed)
+            for idx in range(6):
+                servo_target_angles[idx] = float(angles_conv[idx])
+            set_linear_target([X, Y, Z, roll, pitch, yaw])
+            page.update()
 
     def checkIK(e):
 
@@ -368,6 +375,12 @@ async def main(page: ft.Page):
             state = {"holding": False, "task_id": 0}
 
             async def hold_loop(task_id, e):
+                res = action(e)
+                if asyncio.iscoroutine(res):
+                    await res
+                if not (state["holding"] and state["task_id"] == task_id):
+                    return
+                await asyncio.sleep(0.35)
                 while state["holding"] and state["task_id"] == task_id:
                     res = action(e)
                     if asyncio.iscoroutine(res):
@@ -429,7 +442,7 @@ async def main(page: ft.Page):
         ft.Text(value=f"{global_pos_Z}", color = ft.Colors.BLACK, width=65, text_align=ft.TextAlign.CENTER),
         ft.Text(value=f"{global_pos_roll}", color = ft.Colors.BLACK, width=65, text_align=ft.TextAlign.CENTER),
         ft.Text(value=f"{global_pos_pitch}", color = ft.Colors.BLACK, width=65, text_align=ft.TextAlign.CENTER),
-        ft.Text(value=f"{global_pos_roll}", color = ft.Colors.BLACK, width=65, text_align=ft.TextAlign.CENTER)
+        ft.Text(value=f"{global_pos_yaw}", color = ft.Colors.BLACK, width=65, text_align=ft.TextAlign.CENTER)
     ]
 
 
@@ -458,9 +471,17 @@ async def main(page: ft.Page):
     linear_target_pos = None
     linear_lock = asyncio.Lock()
 
+    def set_linear_target(pos):
+        nonlocal linear_target_pos
+        linear_target_pos = list(pos)
+        for i in range(6):
+            global_pos_baner[i].value = f"{linear_target_pos[i]:.2f}"
+
     def reset_linear_target():
         nonlocal linear_target_pos
         linear_target_pos = None
+        for i in range(6):
+            global_pos_baner[i].value = "-"
 
     async def move_linear(idx, direction):
         nonlocal linear_target_pos
@@ -505,9 +526,8 @@ async def main(page: ft.Page):
                 return
 
             linear_error_text.value = ""
+            set_linear_target(P_goal)
             page.update()
-
-            linear_target_pos = P_goal
 
             try:
                 speed = int(speed_change_text.value)
@@ -520,6 +540,8 @@ async def main(page: ft.Page):
                 angles_conv = robot.angleConvertToRealModel(q_matrix[:, i])
                 positions = [max(0, min(4095, int(round((val_deg * 4095.0) / 360.0)))) for val_deg in angles_conv]
                 conn.sendMessage(positions, speed)
+                for j in range(6):
+                    servo_target_angles[j] = float(angles_conv[j])
                 await asyncio.sleep(0.03)
 
     axis = ["X","Y","Z","roll","pitch","yaw",]
@@ -529,7 +551,7 @@ async def main(page: ft.Page):
             controls=[
                 ft.Column(
                     controls=[
-                        ft.Row(controls= [double_button(axi, on_plus=lambda e, i=idx: move_linear(i, 1), on_minus=lambda e, i=idx: move_linear(i, -1), on_release=lambda e: reset_linear_target()) for idx, axi in enumerate(axis)], spacing=10, alignment=ft.MainAxisAlignment.CENTER),
+                        ft.Row(controls= [double_button(axi, on_plus=lambda e, i=idx: move_linear(i, 1), on_minus=lambda e, i=idx: move_linear(i, -1)) for idx, axi in enumerate(axis)], spacing=10, alignment=ft.MainAxisAlignment.CENTER),
                         ft.Row(controls= global_pos_baner, spacing=10, alignment=ft.MainAxisAlignment.CENTER),
                         linear_error_text
                     ],
@@ -571,37 +593,31 @@ async def main(page: ft.Page):
 
     servo_target_angles = [None] * 6
 
-    def reset_servo_target(idx):
-        servo_target_angles[idx] = None
-
     def move_servo(idx, direction):
+        reset_linear_target()
         try:
             step = float(step_servo_text.value)
         except (ValueError, TypeError):
             step = 0.1
 
-        positions = []
         for j in range(6):
-            pos = conn.pos_array[j]
-            if pos == 0 or pos == '0':
-                positions.append(2048)
-            else:
-                positions.append(int(pos))
+            if servo_target_angles[j] is None:
+                if not conn.has_feedback:
+                    print("Brak feedbacku z ESP32")
+                    return
+                servo_target_angles[j] = (int(conn.pos_array[j]) / 4095.0) * 360.0
 
-        if servo_target_angles[idx] is None:
-            curr_angle = (positions[idx] / 4095.0) * 360.0
-        else:
-            curr_angle = servo_target_angles[idx]
-
-        new_angle = curr_angle + direction * step
+        new_angle = servo_target_angles[idx] + direction * step
 
         min_ang = robot.limits_map['min_angle'][idx]
         max_ang = robot.limits_map['max_angle'][idx]
         new_angle = max(min_ang, min(max_ang, new_angle))
         servo_target_angles[idx] = new_angle
 
-        new_pos = int(round((new_angle * 4095.0) / 360.0))
-        positions[idx] = max(0, min(4095, new_pos))
+        positions = [
+            max(0, min(4095, int(round((servo_target_angles[j] * 4095.0) / 360.0))))
+            for j in range(6)
+        ]
 
         try:
             speed = int(speed_change_text.value)
@@ -623,7 +639,7 @@ async def main(page: ft.Page):
             controls=[
                 ft.Column(
                     controls=[
-                        ft.Row(controls= [double_button(axi, on_plus=lambda e, i=idx: move_servo(i, 1), on_minus=lambda e, i=idx: move_servo(i, -1), on_release=lambda e, i=idx: reset_servo_target(i)) for idx, axi in enumerate(servo_axis)], spacing=10, alignment=ft.MainAxisAlignment.CENTER),
+                        ft.Row(controls= [double_button(axi, on_plus=lambda e, i=idx: move_servo(i, 1), on_minus=lambda e, i=idx: move_servo(i, -1)) for idx, axi in enumerate(servo_axis)], spacing=10, alignment=ft.MainAxisAlignment.CENTER),
                         ft.Row(controls= global_servo_baner, spacing=10, alignment=ft.MainAxisAlignment.CENTER)
                     ],
                     alignment=ft.MainAxisAlignment.CENTER,
