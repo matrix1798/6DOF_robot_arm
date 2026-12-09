@@ -3,7 +3,7 @@ from collections import Counter
 import numpy as np
 import matplotlib.pyplot as plt
 
-CSV_PATH = "workspace_results_2.csv"
+CSV_PATH = "code/tests/workspace_results_2.csv"
 
 point_counts = Counter()
 total_time = None
@@ -38,8 +38,6 @@ if total_time is not None:
 fig1 = plt.figure("Przestrzen robocza 3D", figsize=(8, 7))
 ax3d = fig1.add_subplot(1, 1, 1, projection="3d")
 sc1 = ax3d.scatter(xs, ys, zs, c=counts, cmap="viridis", s=18, alpha=0.8)
-ax3d.scatter([0], [0], [0], c="red", s=80, marker="^", label="Baza (0,0,0)")
-ax3d.set_title("Przestrzen robocza 3D")
 ax3d.set_xlabel("X [mm]")
 ax3d.set_ylabel("Y [mm]")
 ax3d.set_zlabel("Z [mm]")
@@ -56,6 +54,8 @@ ax3d.set_zlim(mid_z - max_range, mid_z + max_range)
 cbar1 = fig1.colorbar(sc1, ax=ax3d, pad=0.1, shrink=0.75)
 cbar1.set_label("Liczba osiagalnych orientacji")
 fig1.tight_layout()
+
+plt.savefig("przestrzen_robocza.pdf", dpi=300, bbox_inches="tight")
 
 fig2 = plt.figure("Rzut XY", figsize=(7, 7))
 ax_xy = fig2.add_subplot(1, 1, 1)
